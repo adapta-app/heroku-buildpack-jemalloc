@@ -36,7 +36,12 @@ fi
 dest="$BUILD_DIR/vendor/jemalloc"
 
 # bundle is the full path to the cached jemalloc binaries for this version.
-bundle=$CACHE_DIR/jemalloc/$STACK/$version
+#
+# adapta fork: the `-prof` suffix gives the profiling-enabled build its own
+# cache slot. Without it, a previously-cached non-prof build of the same
+# version would be reused and the --enable-prof recompile would be skipped
+# (and vice versa if this fork is reverted). See ./configure below.
+bundle=$CACHE_DIR/jemalloc/$STACK/$version-prof
 
 function download() {
   url=https://github.com/jemalloc/jemalloc/releases/download/$version/jemalloc-$version.tar.bz2
@@ -92,7 +97,13 @@ function compile() {
     tar --strip-components=1 -xj -f /tmp/jemalloc.tar.bz2
 
     # Configure jemalloc to run in /app/vendor/jemalloc
-    ./configure --prefix=/app/vendor/jemalloc
+    #
+    # adapta fork: --enable-prof compiles in jemalloc's heap profiler so we can
+    # capture native allocation call stacks (`MALLOC_CONF=prof:true` +
+    # `jeprof`) to diagnose the web-dyno native memory growth that ObjectSpace
+    # heap dumps proved is NOT in the Ruby object heap. Profiling is inert
+    # unless MALLOC_CONF enables it; the compiled-in machinery costs ~1-2%.
+    ./configure --prefix=/app/vendor/jemalloc --enable-prof
 
     # Compile just the shared libraries
     make -j $(nproc --all) build_lib_shared
